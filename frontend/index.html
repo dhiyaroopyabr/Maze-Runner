@@ -1,0 +1,460 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b1426">
+
+    <title>Maze Runner | RL Studio</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+<div class="app-shell">
+
+    <!-- HEADER -->
+
+    <header class="topbar panel">
+
+        <a class="brand" href="#">
+            <span class="brand-mark">M</span>
+
+            <span>
+                <strong>MAZE RUNNER</strong>
+                <small>REINFORCEMENT LEARNING STUDIO</small>
+            </span>
+        </a>
+
+        <div class="topbar-right">
+
+            <span class="status-dot" id="status-dot"></span>
+
+            <span id="connection-status">
+                Connecting to engine...
+            </span>
+
+            <span class="algorithm-pill">
+                TABULAR Q-LEARNING
+            </span>
+
+        </div>
+
+    </header>
+
+
+    <!-- INTRODUCTION -->
+
+    <section class="intro">
+
+        <div class="intro-content">
+
+            <p class="eyebrow">
+                LEARN · EXPLORE · CONVERGE
+            </p>
+
+            <h1>
+                Teach an agent <span>to find its way.</span>
+            </h1>
+
+            <p class="intro-copy">
+                Train a reinforcement learning agent, watch its decisions
+                unfold, and observe how its policy improves over time.
+            </p>
+
+        </div>
+
+    </section>
+
+
+    <!-- MAIN DASHBOARD -->
+
+    <main class="workspace">
+
+
+        <!-- LEFT: MAZE -->
+
+        <section class="panel maze-panel">
+
+            <div class="panel-heading">
+
+                <div>
+
+                    <p class="eyebrow">
+                        01 / ENVIRONMENT
+                    </p>
+
+                    <h2>Maze environment</h2>
+
+                    <p class="muted" id="maze-subtitle">
+                        Loading maze...
+                    </p>
+
+                </div>
+
+
+                <label class="level-select-wrap">
+
+                    <span>MAZE LEVEL</span>
+
+                    <select id="level-select">
+                    </select>
+
+                </label>
+
+            </div>
+
+
+            <!-- MAZE GRID -->
+
+            <div class="maze-stage">
+
+                <div
+                    id="maze-grid"
+                    class="maze-grid"
+                    aria-label="Maze grid"
+                ></div>
+
+            </div>
+
+
+            <!-- LEGEND -->
+
+            <div class="legend">
+
+                <span>
+                    <i class="legend-start"></i>
+                    Start
+                </span>
+
+                <span>
+                    <i class="legend-agent"></i>
+                    Agent
+                </span>
+
+                <span>
+                    <i class="legend-goal"></i>
+                    Goal
+                </span>
+
+                <span>
+                    <i class="legend-wall"></i>
+                    Wall
+                </span>
+
+                <span>
+                    <i class="legend-visited"></i>
+                    Visited
+                </span>
+
+            </div>
+
+
+            <!-- CONTROLS -->
+
+            <div class="controls">
+
+                <button
+                    id="train-button"
+                    class="button button-primary"
+                >
+                    ▶ Train agent
+                </button>
+
+                <button
+                    id="run-button"
+                    class="button button-secondary"
+                >
+                    ▷ Run learned path
+                </button>
+
+                <button
+                    id="reset-button"
+                    class="button button-ghost"
+                >
+                    ↺ Reset
+                </button>
+
+            </div>
+
+
+            <p
+                class="control-note"
+                id="action-message"
+            >
+                Choose a maze and train the agent to begin.
+            </p>
+
+        </section>
+
+
+
+        <!-- RIGHT COLUMN -->
+
+        <section class="right-column">
+
+
+            <!-- LEARNING CURVE -->
+
+            <section class="panel chart-panel">
+
+                <div class="panel-heading">
+
+                    <div>
+
+                        <p class="eyebrow">
+                            02 / LEARNING CURVE
+                        </p>
+
+                        <h2>Agent performance</h2>
+
+                        <p
+                            class="muted"
+                            id="chart-subtitle"
+                        >
+                            Episode reward over training
+                        </p>
+
+                    </div>
+
+
+                    <div class="chart-tabs">
+
+                        <button
+                            class="chart-tab active"
+                            data-metric="reward"
+                        >
+                            Reward
+                        </button>
+
+                        <button
+                            class="chart-tab"
+                            data-metric="steps"
+                        >
+                            Steps
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+                <div class="chart-legend">
+
+                    <span>
+                        <i class="line-cyan"></i>
+                        Moving average
+                    </span>
+
+                    <span>
+                        <i class="line-purple"></i>
+                        Episode values
+                    </span>
+
+                </div>
+
+
+                <svg
+                    id="learning-chart"
+                    viewBox="0 0 600 300"
+                    role="img"
+                    aria-label="Learning curve"
+                ></svg>
+
+            </section>
+
+
+
+            <!-- METRICS -->
+
+            <section class="metrics-grid">
+
+
+                <article class="panel metric-card">
+
+                    <span class="stat-label">
+                        SUCCESS RATE
+                    </span>
+
+                    <strong id="success-rate">
+                        —<small>%</small>
+                    </strong>
+
+                    <span class="stat-foot">
+                        Greedy evaluation
+                    </span>
+
+                </article>
+
+
+                <article class="panel metric-card">
+
+                    <span class="stat-label">
+                        AVG. REWARD
+                    </span>
+
+                    <strong id="average-reward">
+                        —
+                    </strong>
+
+                    <span class="stat-foot">
+                        Per evaluation episode
+                    </span>
+
+                </article>
+
+
+                <article class="panel metric-card">
+
+                    <span class="stat-label">
+                        EXPLORATION ε
+                    </span>
+
+                    <strong id="epsilon-value">
+                        1.00
+                    </strong>
+
+                    <span class="stat-foot">
+                        Current exploration rate
+                    </span>
+
+                </article>
+
+
+            </section>
+
+
+
+            <!-- HYPERPARAMETERS -->
+
+            <section class="panel settings-panel">
+
+                <div class="panel-heading compact-heading">
+
+                    <div>
+
+                        <p class="eyebrow">
+                            03 / HYPERPARAMETERS
+                        </p>
+
+                        <h2>Learning settings</h2>
+
+                    </div>
+
+                    <span class="settings-tag">
+                        Q-LEARNING
+                    </span>
+
+                </div>
+
+
+                <div class="slider-row">
+
+                    <label for="alpha-slider">
+
+                        <span>
+                            Learning rate <b>α</b>
+                        </span>
+
+                        <output id="alpha-value">
+                            0.25
+                        </output>
+
+                    </label>
+
+                    <input
+                        id="alpha-slider"
+                        type="range"
+                        min="0.05"
+                        max="0.95"
+                        value="0.25"
+                        step="0.05"
+                    >
+
+                </div>
+
+
+                <div class="slider-row">
+
+                    <label for="gamma-slider">
+
+                        <span>
+                            Discount factor <b>γ</b>
+                        </span>
+
+                        <output id="gamma-value">
+                            0.92
+                        </output>
+
+                    </label>
+
+                    <input
+                        id="gamma-slider"
+                        type="range"
+                        min="0.50"
+                        max="0.99"
+                        value="0.92"
+                        step="0.01"
+                    >
+
+                </div>
+
+
+                <div class="slider-row">
+
+                    <label for="episodes-slider">
+
+                        <span>
+                            Training episodes
+                        </span>
+
+                        <output id="episodes-value">
+                            500
+                        </output>
+
+                    </label>
+
+                    <input
+                        id="episodes-slider"
+                        type="range"
+                        min="100"
+                        max="2000"
+                        value="500"
+                        step="100"
+                    >
+
+                </div>
+
+            </section>
+
+        </section>
+
+    </main>
+
+
+    <!-- FOOTER -->
+
+    <footer class="footer">
+
+        <span>MAZE RUNNER</span>
+
+        <span>
+            Python · FastAPI · JavaScript
+        </span>
+
+    </footer>
+
+</div>
+
+
+<script type="module" src="js/app.js"></script>
+
+</body>
+</html>
