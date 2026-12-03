@@ -1,4 +1,6 @@
 
+import asyncio
+
 from .config import (
     DEFAULT_EPISODES,
     MAX_STEPS_PER_EPISODE,
@@ -14,12 +16,9 @@ class Trainer:
         agent,
         max_steps=MAX_STEPS_PER_EPISODE
     ):
-
         self.environment = environment
         self.agent = agent
-
         self.max_steps = max_steps
-
         self.history = []
 
     def run_episode(self, training=True):
@@ -42,7 +41,6 @@ class Trainer:
             )
 
             if training:
-
                 self.agent.update(
                     state,
                     action,
@@ -52,13 +50,81 @@ class Trainer:
                 )
 
             state = next_state
-
             total_reward += reward
             steps += 1
 
             if done:
-
                 success = True
+                break
+
+        return {
+            "reward": float(total_reward),
+            "steps": steps,
+            "success": int(success)
+        }
+
+    async def run_episode_live(
+        self,
+        on_step,
+        control,
+        delay=0.04
+    ):
+
+        state = self.environment.reset()
+
+        total_reward = 0
+        steps = 0
+        success = False
+
+        while steps < self.max_steps:
+
+            # Pause / resume / stop control
+            while control["paused"] and not control["stopped"]:
+                await asyncio.sleep(0.05)
+
+            if control["stopped"]:
+                break
+
+            action = self.agent.choose_action(
+                state,
+                explore=True
+            )
+
+            next_state, reward, done = (
+                self.environment.step(action)
+            )
+
+            self.agent.update(
+                state,
+                action,
+                reward,
+                next_state,
+                done
+            )
+
+            state = next_state
+            total_reward += reward
+            steps += 1
+
+            if done:
+                success = True
+
+            # Send actual step information to frontend
+            await on_step({
+                "position": list(state),
+                "previous_position": list(self.environment.previous_position)
+                if hasattr(self.environment, "previous_position")
+                else None,
+                "action": action,
+                "reward": reward,
+                "total_reward": total_reward,
+                "step": steps,
+                "success": success
+            })
+
+            await asyncio.sleep(delay)
+
+            if done:
                 break
 
         return {
@@ -95,10 +161,9 @@ class Trainer:
         results = []
 
         for _ in range(episodes):
-
-            result = self.run_episode(training=False)
-
-            results.append(result)
+            results.append(
+                self.run_episode(training=False)
+            )
 
         success_count = sum(
             result["success"] for result in results
@@ -122,5 +187,4 @@ class Trainer:
         }
 
     def reset(self):
-
         self.history = []
