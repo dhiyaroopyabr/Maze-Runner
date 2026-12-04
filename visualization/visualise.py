@@ -1,12 +1,12 @@
 
 """
-MAZE RUNNER - REINFORCEMENT LEARNING VISUALIZATION
+MAZE RUNNER - SAVED MODEL VISUALIZATION
 
-Trains a Q-learning agent and generates a 2x2 visualization:
-1. Maze with the learned path
+Loads the backend's trained Q-table and generates:
+1. Learned maze path
 2. Reward per episode
 3. Steps per episode
-4. Learned policy (directional arrows)
+4. Learned policy
 """
 
 import argparse
@@ -18,64 +18,85 @@ import numpy as np
 from backend.config import (
     LEVELS,
     ACTIONS,
-    ACTION_NAMES,
-    DEFAULT_EPISODES,
     MAX_STEPS_PER_EPISODE,
+    EVALUATION_EPISODES
 )
+
 from backend.environment import MazeEnvironment
 from backend.agent import QLearningAgent
 from backend.trainer import Trainer
 
 
 # --------------------------------------------------
-# 1. TRAIN THE AGENT
+# CHECKPOINT PATH
 # --------------------------------------------------
 
-def train_agent(level_name, episodes, alpha, gamma):
+MODEL_DIR = (
+    Path(__file__).resolve().parent.parent
+    / "backend"
+    / "models"
+)
 
-    maze = LEVELS[level_name]
 
-    rows = len(maze)
-    cols = len(maze[0])
+def checkpoint_path(level_name):
+
+    level_number = list(LEVELS.keys()).index(level_name) + 1
+
+    return MODEL_DIR / f"level_{level_number}.npz"
+
+
+# --------------------------------------------------
+# LOAD SAVED AGENT
+# --------------------------------------------------
+
+def load_agent(level_name):
 
     environment = MazeEnvironment(level_name)
 
     agent = QLearningAgent(
-        rows=rows,
-        cols=cols,
-        alpha=alpha,
-        gamma=gamma
+        rows=environment.rows,
+        cols=environment.cols
     )
 
-    trainer = Trainer(environment, agent)
+    path = checkpoint_path(level_name)
 
-    history = trainer.train(episodes)
+    if not path.exists():
 
-    successful_episodes = sum(
-        item["success"] for item in history
+        raise FileNotFoundError(
+            f"No trained checkpoint found for {level_name}.\n"
+            f"Train this level through the frontend first.\n"
+            f"Expected checkpoint: {path}"
+        )
+
+    history = agent.load(
+        path,
+        expected_level=level_name
     )
 
-    print("\nTRAINING COMPLETED")
+    if not history:
+
+        raise ValueError(
+            "The checkpoint has no training history. "
+            "Train the selected level before visualizing it."
+        )
+
+    print("\nMODEL LOADED")
     print("------------------------------")
     print(f"Level: {level_name}")
-    print(f"Episodes: {episodes}")
-    print(f"Successful episodes: {successful_episodes}")
-    print(
-        f"Training success percentage: "
-        f"{successful_episodes / episodes * 100:.2f}%"
-    )
-    print(f"Final epsilon: {agent.epsilon:.4f}")
+    print(f"Checkpoint: {path}")
+    print(f"Training episodes: {len(history)}")
+    print(f"Alpha: {agent.alpha}")
+    print(f"Gamma: {agent.gamma}")
+    print(f"Epsilon: {agent.epsilon:.4f}")
 
     return environment, agent, history
 
 
 # --------------------------------------------------
-# 2. CALCULATE THE LEARNED PATH
+# CALCULATE LEARNED PATH
 # --------------------------------------------------
 
-def get_learned_path(environment, agent, level_name):
-
-    maze = LEVELS[level_name]
+def get_learned_path(environment, agent):
 
     state = environment.reset()
 
@@ -96,7 +117,6 @@ def get_learned_path(environment, agent, level_name):
         if done:
             return path, True
 
-        # Prevent the path from getting stuck in a loop.
         if state in visited:
             break
 
@@ -106,7 +126,7 @@ def get_learned_path(environment, agent, level_name):
 
 
 # --------------------------------------------------
-# 3. MOVING AVERAGE
+# MOVING AVERAGE
 # --------------------------------------------------
 
 def calculate_moving_average(values, window=20):
@@ -126,7 +146,7 @@ def calculate_moving_average(values, window=20):
 
 
 # --------------------------------------------------
-# 4. DRAW THE MAZE AND LEARNED PATH
+# PLOT MAZE
 # --------------------------------------------------
 
 def plot_maze(ax, level_name, path):
@@ -141,9 +161,7 @@ def plot_maze(ax, level_name, path):
     for row in range(rows):
         for col in range(cols):
 
-            cell = maze[row][col]
-
-            if cell == "#":
+            if maze[row][col] == "#":
                 display_grid[row, col] = 1
 
     ax.imshow(
@@ -154,7 +172,6 @@ def plot_maze(ax, level_name, path):
         vmax=1
     )
 
-    # Draw grid boundaries.
     ax.set_xticks(np.arange(-0.5, cols, 1))
     ax.set_yticks(np.arange(-0.5, rows, 1))
     ax.grid(color="gray", linewidth=0.7)
@@ -162,18 +179,17 @@ def plot_maze(ax, level_name, path):
     ax.set_xticklabels([])
     ax.set_yticklabels([])
 
-    # Mark start and goal.
     start = None
     goal = None
 
-    for r in range(rows):
-        for c in range(cols):
+    for row in range(rows):
+        for col in range(cols):
 
-            if maze[r][c] == "S":
-                start = (r, c)
+            if maze[row][col] == "S":
+                start = (row, col)
 
-            elif maze[r][c] == "G":
-                goal = (r, c)
+            elif maze[row][col] == "G":
+                goal = (row, col)
 
     ax.text(
         start[1],
@@ -197,7 +213,6 @@ def plot_maze(ax, level_name, path):
         fontweight="bold"
     )
 
-    # Draw the learned path.
     if len(path) > 1:
 
         path_rows = [position[0] for position in path]
@@ -221,7 +236,7 @@ def plot_maze(ax, level_name, path):
 
 
 # --------------------------------------------------
-# 5. REWARD GRAPH
+# PLOT REWARDS
 # --------------------------------------------------
 
 def plot_rewards(ax, history):
@@ -242,23 +257,20 @@ def plot_rewards(ax, history):
 
     moving_average = calculate_moving_average(rewards)
 
+    window = min(20, len(rewards))
+
     if len(moving_average) > 0:
 
         ma_episodes = np.arange(
-            len(moving_average),
-            len(moving_average) + 1
+            window,
+            len(rewards) + 1
         )
-
-        # Correct x-axis positions for the moving average.
-        ma_episodes = np.arange(
-            len(moving_average)
-        ) + min(20, len(rewards))
 
         ax.plot(
             ma_episodes,
             moving_average,
             linewidth=2,
-            label="Moving average"
+            label=f"{window}-episode moving average"
         )
 
     ax.set_title(
@@ -274,7 +286,7 @@ def plot_rewards(ax, history):
 
 
 # --------------------------------------------------
-# 6. STEPS GRAPH
+# PLOT STEPS
 # --------------------------------------------------
 
 def plot_steps(ax, history):
@@ -295,17 +307,20 @@ def plot_steps(ax, history):
 
     moving_average = calculate_moving_average(steps)
 
+    window = min(20, len(steps))
+
     if len(moving_average) > 0:
 
         ma_episodes = np.arange(
-            len(moving_average)
-        ) + min(20, len(steps))
+            window,
+            len(steps) + 1
+        )
 
         ax.plot(
             ma_episodes,
             moving_average,
             linewidth=2,
-            label="Moving average"
+            label=f"{window}-episode moving average"
         )
 
     ax.set_title(
@@ -321,7 +336,7 @@ def plot_steps(ax, history):
 
 
 # --------------------------------------------------
-# 7. LEARNED POLICY
+# PLOT LEARNED POLICY
 # --------------------------------------------------
 
 def plot_policy(ax, agent, level_name):
@@ -331,12 +346,11 @@ def plot_policy(ax, agent, level_name):
     rows = len(maze)
     cols = len(maze[0])
 
-    # Arrow directions in Matplotlib coordinates.
     arrow_directions = {
-        0: (0, -0.30),    # UP
-        1: (0, 0.30),     # DOWN
-        2: (-0.30, 0),    # LEFT
-        3: (0.30, 0)      # RIGHT
+        0: (0, -0.30),
+        1: (0, 0.30),
+        2: (-0.30, 0),
+        3: (0.30, 0)
     }
 
     for row in range(rows):
@@ -369,7 +383,6 @@ def plot_policy(ax, agent, level_name):
 
             q_values = agent.q_table[row, col]
 
-            # Do not display arbitrary actions for unexplored cells.
             if np.allclose(q_values, 0):
                 continue
 
@@ -407,22 +420,23 @@ def plot_policy(ax, agent, level_name):
 
 
 # --------------------------------------------------
-# 8. MAIN VISUALIZATION
+# MAIN VISUALIZATION
 # --------------------------------------------------
 
-def visualize(level_name, episodes, alpha, gamma, save_dir):
+def visualize(level_name, save_dir):
 
-    environment, agent, history = train_agent(
-        level_name,
-        episodes,
-        alpha,
-        gamma
-    )
+    environment, agent, history = load_agent(level_name)
 
     path, reached_goal = get_learned_path(
         environment,
-        agent,
-        level_name
+        agent
+    )
+
+    # Evaluate the loaded model without training it.
+    trainer = Trainer(environment, agent)
+
+    evaluation = trainer.evaluate(
+        episodes=EVALUATION_EPISODES
     )
 
     print("\nLEARNED PATH")
@@ -433,7 +447,12 @@ def visualize(level_name, episodes, alpha, gamma, save_dir):
     if reached_goal:
         print(f"Path: {path}")
 
-    # Create dashboard.
+    print("\nMODEL EVALUATION")
+    print("------------------------------")
+    print(f"Success rate: {evaluation['success_rate']}%")
+    print(f"Average reward: {evaluation['average_reward']}")
+    print(f"Average steps: {evaluation['average_steps']}")
+
     fig, axes = plt.subplots(
         2,
         2,
@@ -472,21 +491,18 @@ def visualize(level_name, episodes, alpha, gamma, save_dir):
         rect=[0, 0, 1, 0.95]
     )
 
-    # Save visualization.
     save_dir = Path(save_dir)
     save_dir.mkdir(
         parents=True,
         exist_ok=True
     )
 
-    filename = (
-        level_name.lower()
-        .replace(" ", "_")
-        .replace("-", "")
-        + "_visualization.png"
-    )
+    level_number = list(LEVELS.keys()).index(level_name) + 1
 
-    output_path = save_dir / filename
+    output_path = (
+        save_dir
+        / f"level_{level_number}_visualization.png"
+    )
 
     plt.savefig(
         output_path,
@@ -502,13 +518,13 @@ def visualize(level_name, episodes, alpha, gamma, save_dir):
 
 
 # --------------------------------------------------
-# 9. COMMAND LINE ARGUMENTS
+# COMMAND LINE
 # --------------------------------------------------
 
 def main():
 
     parser = argparse.ArgumentParser(
-        description="Maze Runner Q-learning visualization"
+        description="Visualize a saved Maze Runner Q-learning model"
     )
 
     parser.add_argument(
@@ -519,24 +535,6 @@ def main():
     )
 
     parser.add_argument(
-        "--episodes",
-        type=int,
-        default=DEFAULT_EPISODES
-    )
-
-    parser.add_argument(
-        "--alpha",
-        type=float,
-        default=0.25
-    )
-
-    parser.add_argument(
-        "--gamma",
-        type=float,
-        default=0.92
-    )
-
-    parser.add_argument(
         "--save-dir",
         type=str,
         default="visualization/output"
@@ -544,20 +542,8 @@ def main():
 
     args = parser.parse_args()
 
-    if args.episodes <= 0:
-        parser.error("Episodes must be greater than zero.")
-
-    if not 0 < args.alpha <= 1:
-        parser.error("Alpha must be greater than 0 and at most 1.")
-
-    if not 0 <= args.gamma <= 1:
-        parser.error("Gamma must be between 0 and 1.")
-
     visualize(
         level_name=args.level,
-        episodes=args.episodes,
-        alpha=args.alpha,
-        gamma=args.gamma,
         save_dir=args.save_dir
     )
 

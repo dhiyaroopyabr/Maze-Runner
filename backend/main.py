@@ -38,6 +38,8 @@ app.add_middleware(
 
 lock = RLock()
 
+MODEL_DIR = Path(__file__).resolve().parent / "models"
+
 current_level = next(iter(LEVELS))
 
 environment = None
@@ -47,7 +49,50 @@ trainer = None
 training_active = False
 
 
-def initialize_level(level_name):
+# --------------------------------------------------
+# CHECKPOINT MANAGEMENT
+# --------------------------------------------------
+
+def checkpoint_path(level_name):
+
+    level_number = list(LEVELS.keys()).index(level_name) + 1
+
+    return MODEL_DIR / f"level_{level_number}.npz"
+
+
+def save_current_checkpoint():
+
+    if agent is None or trainer is None:
+        return
+
+    path = checkpoint_path(current_level)
+
+    agent.save(
+        path,
+        history=trainer.history,
+        level_name=current_level
+    )
+
+    print(f"Checkpoint saved: {path}")
+
+
+def delete_checkpoint(level_name):
+
+    path = checkpoint_path(level_name)
+
+    if path.exists():
+        path.unlink()
+        print(f"Checkpoint deleted: {path}")
+
+
+# --------------------------------------------------
+# INITIALIZE MAZE LEVEL
+# --------------------------------------------------
+
+def initialize_level(
+    level_name,
+    load_checkpoint=True
+):
 
     global current_level
     global environment
@@ -66,10 +111,39 @@ def initialize_level(level_name):
         environment.cols
     )
 
-    trainer = Trainer(environment, agent)
+    trainer = Trainer(
+        environment,
+        agent
+    )
+
+    path = checkpoint_path(level_name)
+
+    if load_checkpoint and path.exists():
+
+        try:
+            history = agent.load(
+                path,
+                expected_level=level_name
+            )
+
+            trainer.history = history
+
+            print(
+                f"Loaded checkpoint for {level_name}"
+            )
+
+        except Exception as error:
+            raise RuntimeError(
+                f"Could not load checkpoint for "
+                f"{level_name}: {error}"
+            ) from error
 
     return get_state()
 
+
+# --------------------------------------------------
+# STATE
+# --------------------------------------------------
 
 def get_state():
 
@@ -96,6 +170,10 @@ def ensure_not_training():
         )
 
 
+# --------------------------------------------------
+# REQUEST MODELS
+# --------------------------------------------------
+
 class LevelRequest(BaseModel):
     level: str
 
@@ -121,10 +199,22 @@ class TrainRequest(BaseModel):
     )
 
 
+# --------------------------------------------------
+# STARTUP
+# --------------------------------------------------
+
 @app.on_event("startup")
 def startup():
-    initialize_level(current_level)
 
+    initialize_level(
+        current_level,
+        load_checkpoint=True
+    )
+
+
+# --------------------------------------------------
+# HEALTH
+# --------------------------------------------------
 
 @app.get("/api/health")
 def health():
@@ -134,6 +224,10 @@ def health():
         "message": "Maze Runner API is running"
     }
 
+
+# --------------------------------------------------
+# LEVELS
+# --------------------------------------------------
 
 @app.get("/api/levels")
 def get_levels():
@@ -150,6 +244,10 @@ def get_levels():
     }
 
 
+# --------------------------------------------------
+# CURRENT STATE
+# --------------------------------------------------
+
 @app.get("/api/state")
 def state():
 
@@ -157,17 +255,22 @@ def state():
         return get_state()
 
 
+# --------------------------------------------------
+# CHANGE LEVEL
+# --------------------------------------------------
+
 @app.post("/api/level")
 def change_level(request: LevelRequest):
-
-    global training_active
 
     with lock:
 
         ensure_not_training()
 
         try:
-            return initialize_level(request.level)
+            return initialize_level(
+                request.level,
+                load_checkpoint=True
+            )
 
         except ValueError as error:
             raise HTTPException(
@@ -176,6 +279,10 @@ def change_level(request: LevelRequest):
             )
 
 
+# --------------------------------------------------
+# RESET LEVEL
+# --------------------------------------------------
+
 @app.post("/api/reset")
 def reset():
 
@@ -183,10 +290,19 @@ def reset():
 
         ensure_not_training()
 
-        initialize_level(current_level)
+        delete_checkpoint(current_level)
+
+        initialize_level(
+            current_level,
+            load_checkpoint=False
+        )
 
         return get_state()
 
+
+# --------------------------------------------------
+# NORMAL TRAINING API
+# --------------------------------------------------
 
 @app.post("/api/train")
 def train(request: TrainRequest):
@@ -199,6 +315,7 @@ def train(request: TrainRequest):
         training_active = True
 
         try:
+
             agent.alpha = request.alpha
             agent.gamma = request.gamma
 
@@ -210,6 +327,8 @@ def train(request: TrainRequest):
                 episodes=EVALUATION_EPISODES
             )
 
+            save_current_checkpoint()
+
             return {
                 **get_state(),
                 "evaluation": evaluation
@@ -218,6 +337,10 @@ def train(request: TrainRequest):
         finally:
             training_active = False
 
+
+# --------------------------------------------------
+# RUN LEARNED AGENT
+# --------------------------------------------------
 
 @app.post("/api/run")
 def run_agent():
@@ -271,6 +394,10 @@ def run_agent():
         }
 
 
+# --------------------------------------------------
+# WEBSOCKET LIVE TRAINING
+# --------------------------------------------------
+
 @app.websocket("/ws/train")
 async def live_training(websocket: WebSocket):
 
@@ -284,10 +411,11 @@ async def live_training(websocket: WebSocket):
     }
 
     receiver_task = None
+    session_started = False
+    checkpoint_saved = False
 
     try:
 
-        # Frontend sends training settings first
         settings = await websocket.receive_json()
 
         request = TrainRequest(**settings)
@@ -295,14 +423,20 @@ async def live_training(websocket: WebSocket):
         with lock:
 
             if training_active:
+
                 await websocket.send_json({
                     "type": "error",
-                    "message": "Another training session is already active."
+                    "message": (
+                        "Another training session "
+                        "is already active."
+                    )
                 })
+
                 await websocket.close()
                 return
 
             training_active = True
+            session_started = True
 
             agent.alpha = request.alpha
             agent.gamma = request.gamma
@@ -344,13 +478,7 @@ async def live_training(websocket: WebSocket):
             if control["stopped"]:
                 break
 
-            episode_steps = 0
-
             async def send_step(step_data):
-
-                nonlocal episode_steps
-
-                episode_steps = step_data["step"]
 
                 await websocket.send_json({
                     "type": "step",
@@ -399,6 +527,10 @@ async def live_training(websocket: WebSocket):
             episodes=EVALUATION_EPISODES
         )
 
+        with lock:
+            save_current_checkpoint()
+            checkpoint_saved = True
+
         await websocket.send_json({
             "type": "complete",
             "stopped": control["stopped"],
@@ -428,11 +560,27 @@ async def live_training(websocket: WebSocket):
         if receiver_task:
             receiver_task.cancel()
 
-        with lock:
-            training_active = False
+        if session_started:
+
+            with lock:
+
+                # Preserve partial training if the user
+                # stopped or disconnected unexpectedly.
+                if not checkpoint_saved:
+
+                    try:
+                        save_current_checkpoint()
+                    except Exception as error:
+                        print(
+                            f"Checkpoint save failed: {error}"
+                        )
+
+                training_active = False
 
 
-# Serve frontend through FastAPI
+# --------------------------------------------------
+# SERVE FRONTEND
+# --------------------------------------------------
 
 FRONTEND_DIR = (
     Path(__file__).resolve().parent.parent / "frontend"
